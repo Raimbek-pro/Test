@@ -1,3 +1,6 @@
+
+
+
 //
 //  Live Coding — «Список услуг» (iOS 15+, чистый SwiftUI)
 //
@@ -9,6 +12,7 @@
 //  Что нужно сделать — смотри пометки TODO.
 //  Файл MockServiceProvider трогать НЕ нужно.
 //
+
 
 import SwiftUI
 import Combine
@@ -25,6 +29,9 @@ struct Service: Identifiable, Equatable {
 
 protocol ServiceProvider {
     func fetchServices() async throws -> [Service]
+    func fetchError() async throws -> [Service]
+    func fetchEmpty() async throws -> [Service]
+ 
 }
 
 // MARK: - Mock (готов; имитирует сеть)
@@ -39,10 +46,29 @@ final class MockServiceProvider: ServiceProvider {
         Service(id: 3, title: "Роуминг Турция",     price: 2990),
     ])
 
+    var resultError: Result<[Service], Error> = .failure(DemoError.network)
+    
+    var resultEmpty: Result<[Service], Error> = .success([
+        
+    ])
+    
+    
     func fetchServices() async throws -> [Service] {
         try await Task.sleep(nanoseconds: delay)
         return try result.get()
+        
     }
+    
+    func fetchError() async throws -> [Service] {
+        try await Task.sleep(nanoseconds: delay)
+        return try resultError.get()
+    }
+    
+    func fetchEmpty() async throws -> [Service] {
+        try await Task.sleep(nanoseconds: delay)
+        return try resultEmpty.get()
+    }
+  
 }
 
 // MARK: - ViewModel
@@ -52,6 +78,7 @@ final class ServicesViewModel: ObservableObject {
     @Published var services: [Service] = []
     @Published var isLoading = false
     // TODO: а где состояние ошибки?
+    @Published var errorText = ""
 
     private let provider: ServiceProvider
 
@@ -60,8 +87,30 @@ final class ServicesViewModel: ObservableObject {
     }
 
     func load() async {
+         isLoading = true
+        do {
+            // mock internet error
+           // services =  try await provider.fetchError()
+            
+            // mock empty
+         //   services = try await provider.fetchEmpty()
+            services = try await provider.fetchServices()
+        }
+        catch DemoError.network {
+            errorText = "Network Error"
+            
+            print("Error : network error")
+           
+        } catch {
+            print(error.localizedDescription)
+            errorText = "Unknown"
+         
+        }
+        
+        isLoading = false
         // TODO: загрузи услуги через provider.fetchServices()
         //       управляй isLoading, обработай ошибку, подумай про пустой список.
+        // Done
     }
 }
 
@@ -73,7 +122,52 @@ struct ServicesView: View {
     var body: some View {
         // TODO: покажи список услуг (title + price).
         //       Состояния: загрузка / ошибка / пусто / данные.
-        Text("TODO")
+        Group{
+            if !viewModel.isLoading  {
+                if viewModel.services.isEmpty && viewModel.errorText.isEmpty {
+                    VStack{
+                        Text("Oops it is empty!")
+                        
+                        Button("Load everything", action: {
+                            Task{
+                                await viewModel.load()
+                            }
+                        })
+                    }
+                } else if !viewModel.errorText.isEmpty {
+                    Text(viewModel.errorText)
+                    Button("Load everything", action: {
+                        Task{
+                            await viewModel.load()
+                        }
+                    })
+                }
+                
+                else {
+                    LazyVStack {
+                        
+                        ForEach(viewModel.services) { el in
+                            VStack{
+                            
+                                    Text(el.title)
+                                    Text("Id : \(String(el.id)) ")
+                                if el.price == 0 {
+                                    Text("бесплатно")
+                                }else {
+                                    Text("цена: \(String(el.price) ) тенге")
+                                }
+                                
+                            }.padding(10)
+                            
+                        }
+                    }
+                }
+            }
+            else {
+                ProgressView()
+            }
+        }
+      
             .task { await viewModel.load() }
     }
 }
@@ -85,3 +179,10 @@ struct ServicesView_Previews: PreviewProvider {
         ServicesView(viewModel: ServicesViewModel(provider: MockServiceProvider()))
     }
 }
+
+
+#Preview {
+    ServicesView_Previews.previews
+}
+
+
